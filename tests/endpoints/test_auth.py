@@ -31,8 +31,10 @@ def test_invalid_login(client, name, password):
 
 # now properly test auth endpoints using header-based tokens first
 
-def test_valid_auth_identity_without_cookies(client, auth_tokens):
-    assert auth_tokens["identity"] == "3"
+def test_valid_identity_without_cookies(client, auth_tokens, expected_data):
+    expected_player = expected_data("player")
+
+    assert auth_tokens["identity"] == expected_player
     assert "access_token" in auth_tokens
     assert "refresh_token" in auth_tokens
 
@@ -42,17 +44,19 @@ def test_valid_auth_identity_without_cookies(client, auth_tokens):
     )
 
     assert response.status_code == 200
-    assert response.json["identity"] == "3"
+    assert response.json["identity"].items() >= expected_player.items()
 
 
-def test_valid_auth_refresh_without_cookies(client, auth_tokens):
+def test_valid_refresh_without_cookies(client, auth_tokens, expected_data):
+    expected_player = expected_data("player")
+
     refresh_response = client.post(
         "/auth/refresh",
         headers={"Authorization": f"Bearer {auth_tokens['refresh_token']}"}
     )
 
     assert refresh_response.status_code == 200
-    assert refresh_response.json["identity"] == "3"
+    assert refresh_response.json["identity"].items() >= expected_player.items()
 
     new_access_token = refresh_response.json["access_token"]
     assert new_access_token != auth_tokens["access_token"]
@@ -63,7 +67,7 @@ def test_valid_auth_refresh_without_cookies(client, auth_tokens):
     )
 
     assert id_response.status_code == 200
-    assert id_response.json["identity"] == "3"
+    assert id_response.json["identity"].items() >= expected_player.items()
 
 
 def test_valid_auth_logout_without_cookies(client, auth_tokens):
@@ -88,7 +92,9 @@ def test_valid_auth_logout_without_cookies(client, auth_tokens):
 # the following tests are the exact same as those above, just with
 # cookie-based tokens rather than explicit header-based tokens.
 
-def test_valid_auth_identity_with_cookies(authorized_client):
+def test_valid_auth_identity_with_cookies(authorized_client, expected_data):
+    expected_player = expected_data("player")
+
     assert authorized_client.get_cookie("access_token_cookie")
     assert authorized_client.get_cookie("csrf_access_token")
     assert authorized_client.get_cookie("refresh_token_cookie")
@@ -97,10 +103,12 @@ def test_valid_auth_identity_with_cookies(authorized_client):
     response = authorized_client.get("/auth/identity")
 
     assert response.status_code == 200
-    assert response.json["identity"] == "3"
+    assert response.json["identity"].items() >= expected_player.items()
 
 
-def test_valid_auth_refresh_with_cookies(authorized_client):
+def test_valid_auth_refresh_with_cookies(authorized_client, expected_data):
+    expected_player = expected_data("player")
+
     old_access_cookie = authorized_client.get_cookie("access_token_cookie")
 
     # ensure that we can't refresh tokens without CSRF
@@ -118,13 +126,13 @@ def test_valid_auth_refresh_with_cookies(authorized_client):
     new_access_cookie = authorized_client.get_cookie("access_token_cookie")
 
     assert refresh_response.status_code == 200
-    assert refresh_response.json["identity"] == "3"
+    assert refresh_response.json["identity"].items() >= expected_player.items()
     assert new_access_cookie.value != old_access_cookie.value
 
     id_response = authorized_client.get("/auth/identity")
 
     assert id_response.status_code == 200
-    assert id_response.json["identity"] == "3"
+    assert id_response.json["identity"].items() >= expected_player.items()
 
 
 def test_valid_auth_logout_with_cookies(authorized_client):

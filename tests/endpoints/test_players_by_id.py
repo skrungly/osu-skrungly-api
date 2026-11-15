@@ -15,6 +15,7 @@ class TestValidPlayer:
         for key, value in expected_player.items():
             assert response.json[key] == value
 
+        assert "online" in response.json
         assert "stats" in response.json
 
         # since we're not comparing the dictionary directly, we should at

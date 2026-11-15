@@ -131,8 +131,8 @@ def test_get_scores_with_compound_query(client, expected_data):
         if score["id"] == expected_score["id"]:
             expected_score_visited = True
 
-            assert score["player"] == expected_player
-            assert score["beatmap"] == expected_beatmap
+            assert score["player"].items() >= expected_player.items()
+            assert score["beatmap"].items() >= expected_beatmap.items()
 
         # might as well throw in some extra checks
         for key in expected_score:
