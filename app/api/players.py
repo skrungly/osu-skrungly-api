@@ -18,11 +18,11 @@ namespace = api.namespace(
 )
 
 player_schema = models.PlayerSchema()
+player_query_schema = models.PlayerListOptionsSchema()
 player_edit_schema = models.PlayerEditOptionsSchema()
 player_stats_schema = models.PlayerStatsSchema()
 
 beatmap_schema = models.BeatmapSchema()
-leaderboard_schema = models.LeaderboardSchema()
 score_schema = models.ScoreSchema()
 
 
@@ -51,28 +51,91 @@ def resolve_player_id(api_method):
 @namespace.route("")
 class PlayerListAPI(Resource):
     def get(self):
-        args = models.PlayerListOptionsSchema().load(request.args)
+        args = player_query_schema.load(request.args)
+        online_ids = fetch_online_player_ids()
 
-        if args["sort"] not in ("pp", "plays", "tscore", "rscore"):
-            abort(422)
+        sorting_by_stats = (
+            "sort" in args
+            and args["sort"] in player_query_schema._STATS_SORT_OPTIONS
+        )
+
+        sorting_by_players = (
+            "sort" in args
+            and args["sort"] in player_query_schema._PLAYER_SORT_OPTIONS
+        )
+
+        if sorting_by_stats and "mode" not in args:
+            return {
+                "message": f"sorting by '{args['sort']}' requires a 'mode'."
+            }, 422
+
+        order_by_query = ""
+        if sorting_by_players:
+            db_column, ascending = (
+                player_query_schema._PLAYER_SORT_OPTIONS[args["sort"]]
+            )
+
+            direction = "ASC" if ascending else "DESC"
+            order_by_query = f"ORDER BY u.{db_column} {direction}"
+
+        # collect filters together as pairs of query snippets and values
+        filter_fields = []
+        filter_values = []
+
+        for filter_by in ("country",):
+            if filter_by in args:
+                filter_fields.append(f"u.{filter_by} = %s")
+                filter_values.append(args[filter_by])
+
+        # game mode specific data needs to come from the 'stats' table
+        join_query = ""
+        if "mode" in args:
+            join_query = f"""
+                INNER JOIN stats s
+                ON u.id = s.id AND s.mode = {args["mode"]}
+            """
+            filter_fields.append("s.plays > 0")
+
+            if sorting_by_stats:
+                order_by_query = f"ORDER BY s.{args["sort"]} DESC"
+
+        filter_query = ""
+        if filter_fields:
+            filter_query = "WHERE " + " AND ".join(filter_fields)
 
         db.ping()
         with db.cursor() as cursor:
             offset = args["limit"] * args["page"]
             cursor.execute(f"""
-                SELECT
-                    u.id, u.name, u.latest_activity,
-                    s.pp, s.plays, s.tscore, s.rscore
-                FROM users u INNER JOIN stats s
-                ON u.id = s.id
-                WHERE s.mode = %s && s.plays != 0
-                ORDER BY s.{args['sort']} DESC
+                SELECT * FROM users u
+                {join_query}
+                {filter_query}
+                {order_by_query}
                 LIMIT %s OFFSET %s
-                """, (args["mode"], args["limit"], offset)
+                """, (*filter_values, args["limit"], offset)
             )
 
-            leaderboard_data = cursor.fetchall()
-        return leaderboard_schema.dump(leaderboard_data, many=True)
+            player_data = cursor.fetchall()
+
+            player_list = []
+            for player in player_data:
+
+                player["online"] = player["id"] in online_ids
+                if "online" in args and player["online"] != args["online"]:
+                    continue
+
+                # TODO: eager load stats to avoid N + 1 problem
+                cursor.execute(
+                    "SELECT * FROM stats WHERE id = %s",
+                    (player["id"],)
+                )
+
+                stats_data = cursor.fetchall()
+
+                player["stats"] = stats_data
+                player_list.append(player)
+
+        return player_schema.dump(player_list, many=True)
 
 
 @namespace.route("/<id_or_name>")

@@ -70,17 +70,6 @@ class PlayerSchema(Schema):
     online = fields.Bool()
 
 
-# TODO: maybe borrow fields from PlayerSchema and/or GlobalStatsSchema
-class LeaderboardSchema(Schema):
-    id = fields.Int()
-    name = fields.Str()
-    latest_activity = fields.Int()
-    pp = fields.Int()
-    plays = fields.Int()
-    tscore = fields.Int()
-    rscore = fields.Int()
-
-
 class BeatmapSchema(Schema):
     id = fields.Int()
     set_id = fields.Int()
@@ -213,9 +202,30 @@ class PlayerStatsOptionsSchema(Schema):
 
 
 class PlayerListOptionsSchema(PageOptionsSchema):
-    sort = fields.Str(load_default="pp")
-    online = fields.Bool(load_default=False)
-    mode = ModeField(required=True)
+    # map query param => (db column, ascending)
+    _PLAYER_SORT_OPTIONS = {
+        "id": ("id", True),
+        "name": ("name", True),
+        "active": ("latest_activity", False),
+    }
+
+    _STATS_SORT_OPTIONS = (
+        "pp",
+        "plays",
+        "tscore",
+        "rscore",
+        "acc",
+        "max_combo",
+    )
+
+    mode = ModeField()
+    sort = fields.Str(
+        validate=validate.OneOf([*_PLAYER_SORT_OPTIONS, *_STATS_SORT_OPTIONS]),
+        load_default="id",
+    )
+
+    online = fields.Bool()
+    country = fields.Str()
 
 
 class PlayerScoresOptionsSchema(PageOptionsSchema):
