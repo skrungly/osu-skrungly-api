@@ -26,10 +26,11 @@ def fetch_online_player_ids():
     # we want to parse player ids from this response format:
     #
     # users:
-    # (3): kingsley
+    # ( 3): kingsley
+    # (22): 1x200merchant
     # bots:
-    # (1): chatot
-    player_id_regex = re.compile(r"\((\d+)\): .+")
+    # ( 1): chatot
+    player_id_regex = re.compile(r"\(\s*(\d+)\): .+")
 
     response = requests.get(f"https://c.{DOMAIN}/online")
     if response.status_code != 200:
