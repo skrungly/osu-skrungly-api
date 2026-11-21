@@ -165,7 +165,7 @@ class PlayerAPI(Resource):
 
     @jwt_required()
     @resolve_player_id
-    def put(self, player_id):
+    def patch(self, player_id):
         # TODO: this could be a decorator in its own right:
         if str(player_id) != get_jwt_identity():
             abort(403)
