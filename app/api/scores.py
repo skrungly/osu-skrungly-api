@@ -76,12 +76,19 @@ class ScoresScreenAPI(Resource):
 
         img = replay.get_replay_screen(
             score_data, map_data, player_data["name"], str(player_data["id"])
-        )
+        ).convert("RGB")
 
         img_buffer = BytesIO()
-        img.save(img_buffer, "PNG")
+        img.save(
+            img_buffer,
+            "JPEG",
+            quality=95,
+            optimize=True,
+            progressive=True
+        )
+
         img_buffer.seek(0)
-        return send_file(img_buffer, mimetype="image/png")
+        return send_file(img_buffer, mimetype="image/jpeg")
 
 
 @namespace.route("")
