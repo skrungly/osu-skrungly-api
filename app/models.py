@@ -121,6 +121,7 @@ class ScoreSchema(Schema):
     userid = fields.Int()
     perfect = fields.Int()
     online_checksum = fields.Str()
+    pinned = fields.Int()
 
     # nested data
     beatmap = fields.Nested(BeatmapSchema)
@@ -192,9 +193,13 @@ class PlayerEditOptionsSchema(Schema):
             raise ValidationError("must be no longer than 2048 characters")
 
 
+class ScoreEditOptionsSchema(Schema):
+    pinned = fields.Int(validate=validate.Range(min=0))
+
+
 class PageOptionsSchema(Schema):
-    page = fields.Int(load_default=0)
-    limit = fields.Int(load_default=10)
+    page = fields.Int(validate=validate.Range(0), load_default=0)
+    limit = fields.Int(validate=validate.Range(1), load_default=10)
 
 
 class PlayerStatsOptionsSchema(Schema):
@@ -240,6 +245,7 @@ class ScoresOptionsSchema(PageOptionsSchema):
         "pp": "pp",
         "combo": "max_combo",
         "length": "time_elapsed",
+        "pinned": "pinned",
         "frontpage": None,
     }
 
@@ -266,6 +272,7 @@ class ScoresOptionsSchema(PageOptionsSchema):
     )
     beatmap = fields.Str()
     player = fields.Str()
+    pinned = fields.Bool()
 
     @validates("beatmap")
     def validates_beatmap(self, value: str, data_key: str) -> None:

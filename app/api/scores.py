@@ -1,7 +1,8 @@
 import functools
 from io import BytesIO
 
-from flask import request, send_file
+from flask import abort, request, send_file
+from flask_jwt_extended import get_jwt_identity, jwt_required
 from flask_restx import Resource
 
 from app import db, models, replay, skins
@@ -17,6 +18,7 @@ beatmap_schema = models.BeatmapSchema()
 player_schema = models.PlayerSchema()
 score_schema = models.ScoreSchema()
 score_options_schema = models.ScoresOptionsSchema()
+score_edit_schema = models.ScoreEditOptionsSchema()
 
 
 def resolve_score_data(api_method):
@@ -56,6 +58,70 @@ class ScoresAPI(Resource):
         score_data["player"]["online"] = player_data["id"] in online_ids
 
         return score_schema.dump(score_data)
+
+    @jwt_required()
+    @resolve_score_data
+    def patch(self, score_data, map_data, player_data):
+        if str(player_data["id"]) != get_jwt_identity():
+            abort(403)
+
+        args = score_edit_schema.load(request.get_json())
+
+        if "pinned" not in args:
+            return "", 204
+
+        new_pos = args["pinned"]
+
+        db.ping()
+        with db.cursor() as cursor:
+            # the `pinned` field is a number for custom sorting
+            cursor.execute(
+                "SELECT pinned FROM scores WHERE id = %s",
+                (score_data["id"],),
+            )
+
+            old_pos = cursor.fetchone().get("pinned")
+
+            if not (new_pos or old_pos) or new_pos == old_pos:
+                return "", 204
+
+            # if inserting a new pin, shift subsequent pins forward
+            if new_pos and not old_pos:
+                cursor.execute("""
+                    UPDATE scores
+                    SET pinned = pinned + 1
+                    WHERE pinned >= %s && userid = %s
+                """, (new_pos, player_data["id"]))
+
+            # if unpinning, shift subsequent pins back to fill gaps
+            elif old_pos and not new_pos:
+                cursor.execute("""
+                    UPDATE scores
+                    SET pinned = pinned - 1
+                    WHERE pinned > %s && userid = %s
+                """, (old_pos, player_data["id"]))
+
+            # if reordering, make a gap and shift other pins
+            elif new_pos < old_pos:
+                cursor.execute("""
+                    UPDATE scores
+                    SET pinned = pinned + 1
+                    WHERE pinned < %s && pinned >= %s && userid = %s
+                """, (old_pos, new_pos, player_data["id"]))
+
+            elif new_pos > old_pos:
+                cursor.execute("""
+                    UPDATE scores
+                    SET pinned = pinned - 1
+                    WHERE pinned > %s && pinned <= %s && userid = %s
+                """, (old_pos, new_pos, player_data["id"]))
+
+            cursor.execute(
+                "UPDATE scores SET pinned = %s WHERE id = %s",
+                (new_pos, score_data["id"]),
+            )
+
+        return "", 204
 
 
 @namespace.route("/<int:score_id>/screen")
@@ -105,6 +171,11 @@ class ScoresQueryAPI(Resource):
             if filter_by in args:
                 filter_fields.append(f"s.{filter_by} = %s")
                 filter_values.append(args[filter_by])
+
+        if "pinned" in args:
+            filter_fields.append(
+                "s.pinned > 0" if args["pinned"] else "s.pinned = 0"
+            )
 
         # now onto the slightly more involved filters
         if "beatmap" in args:
