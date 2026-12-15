@@ -1,3 +1,5 @@
+import functools
+
 from flask import abort, request
 from flask_restx import Resource
 
@@ -11,38 +13,55 @@ namespace = api.namespace(
 )
 
 beatmap_schema = models.BeatmapSchema()
+rate_download_schema = models.BeatmapRateDownloadSchema()
 map_options_schema = models.BeatmapsOptionsSchema()
 
 
-def _fetch_map_data(map_id):
-    db.ping()
-    with db.cursor() as cursor:
-        cursor.execute("SELECT * FROM maps WHERE id = %s", (map_id,))
-        return cursor.fetchone()
+def resolve_map_data(api_method):
+    @functools.wraps(api_method)
+    def _check_map_id(api, map_id):
+        db.ping()
+        with db.cursor() as cursor:
+            cursor.execute(
+                "SELECT * FROM maps WHERE id = %s",
+                (map_id,)
+            )
+
+            beatmap = cursor.fetchone()
+
+        if beatmap is not None:
+            return api_method(api, beatmap)
+
+        return {"message": "map does not exist in the database"}, 404
+
+    return _check_map_id
 
 
 @namespace.route("/<int:map_id>")
 class BeatmapAPI(Resource):
-    def get(self, map_id):
-        map_data = _fetch_map_data(map_id)
-        if not map_data:
-            return {"message": "map does not exist in the database"}, 404
-
+    @resolve_map_data
+    def get(self, map_data):
         return beatmap_schema.dump(map_data)
 
 
 @namespace.route("/<int:map_id>/download")
 class BeatmapDownloadAPI(Resource):
-    def get(self, map_id):
-        rates = request.args.getlist("rate")
+    @resolve_map_data
+    def get(self, map_data):
+        rate_args = request.args.getlist("rate")
 
-        issues = models.BeatmapRateDownloadSchema().validate({"rate": rates})
+        issues = rate_download_schema.validate({"rate": rate_args})
         if issues:
             return issues, 422
 
-        map_data = _fetch_map_data(map_id)
-        if not map_data:
-            return {"message": "map does not exist in the database"}, 404
+        # rate args can be multipliers ("1.1x") or a tempo ("250bpm")
+        rates = []
+        for arg in rate_args:
+            if arg.endswith("x"):
+                rates.append(float(arg[:-1]))
+
+            elif arg.endswith("bpm"):
+                rates.append(float(arg[:-3]) / map_data["bpm"])
 
         task = generate_osz_with_rates.delay(map_data, rates)
         return {"task": task.id}, 202

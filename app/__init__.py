@@ -58,8 +58,16 @@ class SkrunglyAPI(Flask):
         return self.data_path("osz")
 
     @property
-    def log_dir(self):
+    def osu_dir(self):
+        return self.data_path("osu")
+
+    @property
+    def logs_dir(self):
         return self.data_path("logs")
+
+    @property
+    def rates_dir(self):
+        return self.data_path("rates")
 
 
 app = SkrunglyAPI(os.environ.get("DATA_FOLDER"))

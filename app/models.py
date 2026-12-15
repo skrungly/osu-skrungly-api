@@ -1,4 +1,5 @@
 import re
+from enum import StrEnum
 
 from marshmallow import Schema, fields, validate, validates, ValidationError
 
@@ -70,8 +71,16 @@ class PlayerSchema(Schema):
     online = fields.Bool()
 
 
+class BeatmapServer(StrEnum):
+    OSU = "osu!"
+    PRIVATE = "private"
+    RATE = "rate"
+
+
 class BeatmapSchema(Schema):
     id = fields.Int()
+    server = fields.Str(validate=validate.OneOf(BeatmapServer))
+
     set_id = fields.Int()
     status = fields.Int()
     md5 = fields.Str()
@@ -93,6 +102,7 @@ class BeatmapSchema(Schema):
     od = fields.Float()
     hp = fields.Float()
     diff = fields.Float()
+    pattern_md5 = fields.Str()
 
     # custom property, given when sorting by popularity
     popularity = fields.Int()

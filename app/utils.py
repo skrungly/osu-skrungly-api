@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import functools
 import os
 import re
 from enum import IntEnum
-from io import BytesIO
 
 import requests
+
+from app import app, redis
 
 DOMAIN = os.environ.get("DOMAIN")
 
@@ -40,16 +42,18 @@ def fetch_online_player_ids():
     return [int(p_id) for p_id in player_id_regex.findall(content)]
 
 
-def fetch_beatmap_osz(set_id):
+def _fetch_beatmap_osz(mapset_dir, map_info):
+    osz_name = "{set_id} {artist} - {title}.osz".format(**map_info)
+    osz_path = mapset_dir / osz_name
     for api_url in BEATMAP_OSZ_MIRRORS:
-        osz_url = api_url.format(set_id=set_id)
+        osz_url = api_url.format(set_id=map_info["set_id"])
 
         response = requests.get(osz_url, stream=True)
         if response.status_code != 200:
             continue
 
-        content_length = int(response.headers["Content-Length"])
-        if content_length > MAX_OSZ_SIZE:
+        content_length = int(response.headers.get("Content-Length", 0))
+        if content_length and content_length > MAX_OSZ_SIZE:
             raise RuntimeError("beatmap download exceeds maximum size")
 
         size = 0
@@ -62,7 +66,24 @@ def fetch_beatmap_osz(set_id):
 
             osz_data += chunk
 
-        return BytesIO(osz_data)
+        with open(osz_path, "wb") as osz_file:
+            osz_file.write(osz_data)
+
+        return osz_path
+
+    raise RuntimeError("unable to fetch map from any mirrors")
+
+
+def get_beatmap_osz(map_info):
+    mapset_dir = app.osz_dir / str(map_info["set_id"])
+    mapset_dir.mkdir(exist_ok=True)
+
+    # attempt to find an existing .osz path
+    for osz_file in mapset_dir.glob("*.osz"):
+        return osz_file
+
+    print(f"fetching new .osz [{map_info["set_id"]}]...")
+    return _fetch_beatmap_osz(mapset_dir, map_info)
 
 
 class Mode(IntEnum):
@@ -87,3 +108,29 @@ class Mode(IntEnum):
             return Mode(int(name_or_id))
 
         return Mode[name_or_id.upper().replace("!", "_")]
+
+
+def require_lock(key, timeout=None):
+
+    def _decorator(func):
+
+        @functools.wraps(func)
+        def _wrapper(*args, **kwargs):
+            result = None
+            lock_acquired = False
+
+            lock = redis.lock(key, timeout=timeout)
+
+            try:
+                lock_acquired = lock.acquire(blocking=True)
+                if lock_acquired:
+                    result = func(*args, **kwargs)
+            finally:
+                if lock_acquired:
+                    lock.release()
+
+            return result
+
+        return _wrapper
+
+    return _decorator

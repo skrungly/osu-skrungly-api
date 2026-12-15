@@ -1,5 +1,6 @@
 {
     "id": 811675,
+    "server": "osu!",
     "set_id": 370340,
     "status": 2,
     "md5": "f8483b44ffbbc86603f486aad3ceaa0d",
@@ -20,5 +21,6 @@
     "ar": 9.3,
     "od": 8.5,
     "hp": 7.0,
-    "diff": 5.989
+    "diff": 5.989,
+    "pattern_md5": null
 }
