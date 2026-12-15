@@ -8,6 +8,8 @@ from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
+from akatsuki_pp_py import Beatmap as AkatBeatmap, Calculator as AkatCalculator
+
 from app import app, celery, db
 from app.utils import get_beatmap_osz, require_lock
 
@@ -42,6 +44,10 @@ def _submit_rate_to_server(rate_diff_path, rate_bpm, base_map):
     if not beatmap_path:
         raise ValueError("couldn't find .osu file in cosu_trainer output")
 
+    beatmap = AkatBeatmap(path=str(beatmap_path))
+    perf_calc = AkatCalculator()
+    performance = perf_calc.performance(beatmap)
+
     # now proceed to get the necessary info for saving to db
     with open(rate_diff_path, "rb") as rate_file:
         rate_md5 = hashlib.file_digest(rate_file, hashlib.md5).hexdigest()
@@ -74,7 +80,7 @@ def _submit_rate_to_server(rate_diff_path, rate_bpm, base_map):
         "plays": 0,
         "passes": 0,
         "bpm": rate_bpm,
-        "diff": 0.0,  # TODO: calculate
+        "diff": performance.difficulty.stars,
     }
 
     db.ping()
